@@ -44,7 +44,7 @@ My answers to the homework questions are described below.
 
 q1.table <- ma.data %>%
   filter(!is.na(Star_Rating)) %>%
-  mutate(mkt_share = avg_enrollment / avg_eligibles) %>%
+  mutate(mkt_share = avg_enrollment / avg_enrolled) %>%
   group_by(year) %>%
   summarize(
     `Mean Star Rating` = mean(Star_Rating, na.rm = TRUE),
@@ -78,7 +78,7 @@ knitr::kable(q1.table,
 
 q2.table <- ma.data %>%
   filter(is.na(Star_Rating)) %>%
-  mutate(mkt_share = avg_enrollment / avg_eligibles) %>%
+  mutate(mkt_share = avg_enrollment / avg_enrolled) %>%
   group_by(year) %>%
   summarize(
     `Mean Enrollment`   = mean(avg_enrollment, na.rm = TRUE),
@@ -135,7 +135,7 @@ ma.data %>%
 q4.data <- ma.data %>%
   filter(!is.na(Star_Rating)) %>%
   mutate(
-    mkt_share = avg_enrollment / avg_eligibles,
+    mkt_share = avg_enrollment / avg_enrolled,
     star_cat  = case_when(
       Star_Rating <= 2.5 ~ "2.5 or below",
       Star_Rating == 3   ~ "3",
@@ -160,6 +160,7 @@ names(models.q4) <- as.character(2010:2015)
 #| tbl-cap: "OLS: Market Share on Star Rating Dummies, by Year"
 
 modelsummary(models.q4,
+             output = "kableExtra",
              coef_rename = c("star_cat3" = "3 Stars",
                              "star_cat3.5" = "3.5 Stars",
                              "star_cat4" = "4 Stars",
@@ -218,9 +219,9 @@ ma.data.clean <- ma.data %>%
           ttyt_available),
     na.rm = TRUE)) %>%
   select(contractid, planid, fips, avg_enrollment, state, county, raw_rating,
-         partc_score, avg_eligibles, avg_enrolled, Star_Rating,
+         partc_score, avg_enrolled, avg_enrolled, Star_Rating,
          ma_rate, plan_type, partd, risk_ab) %>%
-  mutate(mkt_share = avg_enrollment / avg_eligibles,
+  mutate(mkt_share = avg_enrollment / avg_enrolled,
          HMO = str_detect(plan_type, "HMO"))
 
 ma.rounded <- ma.data.clean %>%
@@ -264,21 +265,23 @@ knitr::kable(ma.rounded,
 ```{r}
 #| include: false
 
-star30 <- lm(mkt_share ~ treat + score,
+star30 <- lm(mkt_share ~ treat + score + treat_score,
              data = (ma.data.clean %>%
                        filter(raw_rating >= (2.75 - 0.125),
                               raw_rating <= (2.75 + 0.125),
                               Star_Rating %in% c(2.5, 3.0)) %>%
                        mutate(treat = (Star_Rating == 3.0),
-                              score = raw_rating - 2.75)))
+                              score = raw_rating - 2.75,
+                              treat_score=treat*score)))
 
-star35 <- lm(mkt_share ~ treat + score,
+star35 <- lm(mkt_share ~ treat + score + treat_score,
              data = (ma.data.clean %>%
                        filter(raw_rating >= (3.25 - 0.125),
                               raw_rating <= (3.25 + 0.125),
                               Star_Rating %in% c(3.0, 3.5)) %>%
                        mutate(treat = (Star_Rating == 3.5),
-                              score = raw_rating - 3.25)))
+                              score = raw_rating - 3.25,
+                              treat_score=treat*score)))
 ```
 
 We know from @tbl-rounded that there are relatively few plans rounded into the 4.5 star category, so we focus on the 3-star and 3.5-star thresholds. Results are summarized in @tbl-rdest.
@@ -291,7 +294,8 @@ We know from @tbl-rounded that there are relatively few plans rounded into the 4
 models <- list("3 Stars" = star30,
                "3.5 Stars" = star35)
 modelsummary(models,
-             coef_rename = c("treatTRUE" = "Rounded", "score" = "Running Score"),
+             output = "kableExtra",
+             coef_rename = c("treatTRUE" = "Rounded", "score" = "Running Score", "treat_score" = "Rounded x Score"),
              gof_omit = "DF|F|Lik|AIC|BIC|Adj|RMSE")
 ```
 
@@ -305,22 +309,24 @@ modelsummary(models,
 
 est.final <- NULL
 for (h in seq(0.1, 0.15, 0.01)) {
-  star30bw <- lm(mkt_share ~ treat + score,
+  star30bw <- lm(mkt_share ~ treat + score + treat_score,
                  data = (ma.data.clean %>%
                            filter(raw_rating >= (2.75 - h),
                                   raw_rating <= (2.75 + h),
                                   Star_Rating %in% c(2.5, 3.0)) %>%
                            mutate(treat = (Star_Rating == 3.0),
-                                  score = raw_rating - 2.75)))
+                                  score = raw_rating - 2.75,
+                                  treat_score=treat*score)))
   coef.30 <- tidy(star30bw, conf.int = TRUE) %>% mutate(rating = 30)
 
-  star35bw <- lm(mkt_share ~ treat + score,
+  star35bw <- lm(mkt_share ~ treat + score + treat_score,
                  data = (ma.data.clean %>%
                            filter(raw_rating >= (3.25 - h),
                                   raw_rating <= (3.25 + h),
                                   Star_Rating %in% c(3.0, 3.5)) %>%
                            mutate(treat = (Star_Rating == 3.5),
-                                  score = raw_rating - 3.25)))
+                                  score = raw_rating - 3.25,
+                                  treat_score = treat * score)))
   coef.35 <- tidy(star35bw, conf.int = TRUE) %>% mutate(rating = 35)
 
   est.collect <- rbind(coef.30, coef.35) %>%
